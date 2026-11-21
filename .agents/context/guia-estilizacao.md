@@ -2,7 +2,7 @@
 
 ## Escopo
 
-Implementar somente modo claro. Referências de composição em [public/assets](../../public/assets/): Home.png, Analytics.png, Calender.png, Dia.png e Simulação Bot.png. Regras funcionais do [contexto](contexto-front.md) prevalecem sobre conteúdo ilustrativo dos PNGs. Modo escuro e alternância de tema ficam fora desta etapa.
+Referências de composição em [public/assets](../../public/assets/): Home.png, Analytics.png, Calender.png, Dia.png e Simulação Bot.png, no modo claro. Regras funcionais do [contexto](contexto-front.md) prevalecem sobre conteúdo ilustrativo dos PNGs. A alternância claro/escuro existente conserva suas paletas e, conforme solicitado em 21/11/2026, usa transição suave na página inteira, respeitando movimento reduzido. Navegadores sem View Transitions mantêm a alternância imediata.
 
 ## Cores e variáveis
 
@@ -38,6 +38,8 @@ A receita do cabeçalho atual em [src/styles.css](../../src/styles.css) é o pad
 O token gera a classe Tailwind bg-brand. Equivale a linear-gradient(100deg, #a9c6d0, #8eafbc). Usar como referência comum dos preenchimentos em degradê do cabeçalho, faixa dos dias, dia destacado e balão do paciente, preservando a composição de cada PNG. Um tom intermediário, como #A0BECD no balão, não é uma cor sólida separada.
 
 ### Estados e efeitos
+
+Carregamento compartilhado: seguir `Carregando.png` e `dark_mode/5 - Carregando.png`, com três barras arredondadas acima da marca, centralizadas horizontalmente. Refinamento aprovado: composição aproximadamente 20% menor e margem de 4px entre latim e japonês. Usar primary/tertiary e foreground/secondary, sem novas cores, com opacidade base de 40%. Pulse de 1800 ms entre 35% e 50% na composição; altura das barras em ciclos suaves de 1400 ms com atrasos de 0/180/360 ms. Saída por opacidade em 150 ms; respeitar movimento reduzido.
 
 Campos, hover, focus, disabled e sombras fazem parte da apresentação dos componentes, não de uma lista de usos a confirmar. Ao implementar o componente, centralizar seus valores em variáveis semânticas próprias (por exemplo --shadow-card, --color-field-background, --color-focus-ring e --opacity-disabled), reproduzindo o design e mantendo consistência entre telas. Não transformar sombra em borda nem aplicar opacidade de texto ao contêiner inteiro. Os PNGs orientam composição, dimensões e efeitos; este guia não fixa números adicionais para esses valores.
 
