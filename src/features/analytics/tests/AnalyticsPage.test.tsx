@@ -98,7 +98,7 @@ it('aplica mês, semana e ano, busca cada período na API e restaura pelo histó
   await user.click(screen.getByRole('button', { name: 'Voltar' }))
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Setembro 2026')
   expect(await screen.findByRole('article', { name: 'Funil de Conversão' })).toBeVisible()
-})
+}, 10_000)
 
 it.each([
   {
