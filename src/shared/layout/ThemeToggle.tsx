@@ -1,5 +1,6 @@
 import { MoonIcon, SunIcon } from '@heroicons/react/24/outline'
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 const preferenceKey = 'kenko-theme'
 
@@ -11,6 +12,10 @@ export function ThemeToggle() {
       return false
     }
   })
+  const targetTheme = useRef(dark)
+  const transition = useRef<ViewTransition | null>(null)
+
+  useLayoutEffect(() => () => transition.current?.skipTransition(), [])
 
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -20,9 +25,23 @@ export function ThemeToggle() {
   }, [dark])
 
   function toggleTheme() {
-    setDark(!dark)
+    const next = !targetTheme.current
+    targetTheme.current = next
+    transition.current?.skipTransition()
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (typeof document.startViewTransition === 'function' && !reduced) {
+      transition.current = document.startViewTransition(() => {
+        // React must commit the requested theme before the browser captures the new document.
+        flushSync(() => setDark(targetTheme.current))
+      })
+      // A newer theme choice can intentionally skip an earlier capture.
+      void transition.current.ready.catch(() => {})
+    } else {
+      transition.current = null
+      setDark(next)
+    }
     try {
-      localStorage.setItem(preferenceKey, dark ? 'light' : 'dark')
+      localStorage.setItem(preferenceKey, next ? 'dark' : 'light')
     } catch {
       // O tema continua disponível na sessão quando o navegador bloqueia o storage.
     }
