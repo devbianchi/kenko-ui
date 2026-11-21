@@ -1,5 +1,5 @@
 import { ChatBubbleLeftIcon } from '@heroicons/react/24/outline'
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { formatTime } from '../format'
 import type { Input } from '../types'
 import type { useShowcase } from '../useShowcase'
@@ -43,13 +43,32 @@ export function ConversationPanel({ selected, onSend, onRetry, onRefresh, onStar
   const view = selected?.state?.view
   const currentNotice = selected?.notice
 
+  useEffect(() => {
+    // On mobile the document scrolls; the panel itself grows with its messages.
+    const trackDocumentScroll = () => {
+      const panel = panelRef.current
+      if (!panel || panel.scrollHeight > panel.clientHeight) return
+      const latest = panel.querySelector('ol')?.lastElementChild
+      if (!latest) return
+      const { bottom } = latest.getBoundingClientRect()
+      followLatest.current = bottom >= 0 && bottom <= window.innerHeight + 40
+    }
+    window.addEventListener('scroll', trackDocumentScroll, { passive: true })
+    return () => window.removeEventListener('scroll', trackDocumentScroll)
+  }, [])
+
   useLayoutEffect(() => {
     const panel = panelRef.current
     if (!panel) return
     const opening = previousId.current !== selectedId
     previousId.current = selectedId
     if (opening || followLatest.current) {
-      panel.scrollTop = panel.scrollHeight
+      if (panel.scrollHeight > panel.clientHeight) {
+        panel.scrollTop = panel.scrollHeight
+      } else {
+        const latest = panel.querySelector('ol')?.lastElementChild ?? panel.lastElementChild
+        latest?.scrollIntoView?.({ block: 'end', behavior: 'instant' })
+      }
       followLatest.current = true
     }
   }, [selectedId, latestKey, outgoingKey, isSending, view, currentNotice])

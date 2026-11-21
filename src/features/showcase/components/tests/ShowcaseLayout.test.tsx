@@ -1,9 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { ConversationPanel } from '../ConversationPanel'
 import type { useShowcase } from '../../useShowcase'
 
 type Selected = NonNullable<ReturnType<typeof useShowcase>['selected']>
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+
+afterEach(() => {
+  if (originalScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', originalScrollIntoView)
+  else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+})
+
 const selected: Selected = {
   id: 'one', status: 'active', sending: false, pending: null, notice: null, outgoing: null, arriving: [],
   transcript: [
@@ -74,6 +81,40 @@ it('abre no final e acompanha mensagens apenas quando a leitura já está próxi
   Object.defineProperty(panel, 'scrollHeight', { configurable: true, value: 1400 })
   view.rerender(<ConversationPanel selected={{ ...next, transcript: [...next.transcript, { ...next.transcript[0], key: 'later' }] }} {...props} />)
   expect(panel.scrollTop).toBe(1400)
+})
+
+it('rola o documento ao abrir e acompanha apenas quem está na mensagem recente quando o painel não tem overflow', () => {
+  const scrollIntoView = vi.fn()
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
+  const bounds = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 1600, 200, 100))
+  const props = { onSend: vi.fn(), onRetry: vi.fn(), onRefresh: vi.fn(), onStartNew: vi.fn() }
+  const view = render(<ConversationPanel selected={selected} {...props} />)
+  expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'end', behavior: 'instant' })
+  expect(scrollIntoView.mock.instances[0]).toHaveTextContent('TextoLongo')
+
+  fireEvent.scroll(window)
+  const next = { ...selected, transcript: [...selected.transcript,
+    { key: 'new', author: 'bot' as const, text: 'Mensagem nova', at: '2026-11-21T12:03:00-03:00' },
+  ] }
+  view.rerender(<ConversationPanel selected={next} {...props} />)
+  expect(scrollIntoView).toHaveBeenCalledTimes(1)
+
+  bounds.mockReturnValue(new DOMRect(0, 100, 200, 100))
+  fireEvent.scroll(window)
+  view.rerender(<ConversationPanel selected={{ ...next, transcript: [...next.transcript,
+    { ...next.transcript.at(-1)!, key: 'later', text: 'Última mensagem' },
+  ] }} {...props} />)
+  expect(scrollIntoView).toHaveBeenCalledTimes(2)
+  expect(scrollIntoView.mock.instances[1]).toHaveTextContent('Última mensagem')
+
+  bounds.mockReturnValue(new DOMRect(0, 1600, 200, 100))
+  fireEvent.scroll(window)
+  view.rerender(<ConversationPanel selected={{ ...selected, id: 'two' }} {...props} />)
+  expect(scrollIntoView).toHaveBeenCalledTimes(3)
+  view.unmount()
+  const measurements = bounds.mock.calls.length
+  fireEvent.scroll(window)
+  expect(bounds).toHaveBeenCalledTimes(measurements)
 })
 
 it('mantém aviso geral visível quando o formulário não trata o campo da resposta', () => {
