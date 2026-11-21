@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { getData } from '../../api/client'
 import { QueryState } from '../QueryState'
 import { envelope, jsonResponse, stubFetch } from '../../../test/http'
@@ -20,6 +21,8 @@ function Probe({ withInvalid = true }: { withInvalid?: boolean }) {
 }
 
 describe('QueryState', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('mostra carregamento e depois os dados recebidos', async () => {
     stubFetch(() => jsonResponse(envelope({ total: 7 })))
     renderWithProviders(<Probe />)
@@ -27,6 +30,77 @@ describe('QueryState', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Carregando…')
     expect(await screen.findByText('Total: 7')).toBeInTheDocument()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  function controlled() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    function State({ state }: { state: 'pending' | 'data' | 'idle' | 'refetch' }) {
+      const query = useQuery({
+        queryKey: ['controlled', state],
+        queryFn: () => new Promise<{ total: number }>(() => {}),
+        enabled: state !== 'idle',
+        initialData: state === 'data' || state === 'refetch' ? { total: 9 } : undefined,
+        staleTime: state === 'data' ? Infinity : 0,
+      })
+      return <QueryState query={query}>{data => <p>Total: {data.total}</p>}</QueryState>
+    }
+    const view = render(<QueryClientProvider client={client}><State state="pending" /></QueryClientProvider>)
+    return { ...view, state: (state: 'pending' | 'data' | 'idle' | 'refetch') => view.rerender(
+      <QueryClientProvider client={client}><State state={state} /></QueryClientProvider>,
+    ) }
+  }
+
+  it('mantém o carregamento durante os 150ms de saída antes de montar o conteúdo', () => {
+    vi.useFakeTimers()
+    const view = controlled()
+    const status = screen.getByRole('status')
+    expect(status.querySelectorAll('span.bg-tertiary, span.bg-primary')).toHaveLength(3)
+    expect(status).toHaveTextContent('KENKOケンコ')
+    view.state('data')
+    act(() => vi.advanceTimersByTime(149))
+    expect(screen.getByRole('status')).toBe(status)
+    expect(screen.queryByText('Total: 9')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByText('Total: 9')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    view.state('refetch')
+    expect(screen.getByText('Total: 9')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('cancela a saída se uma nova consulta começa e limpa o timer ao desmontar', () => {
+    vi.useFakeTimers()
+    const view = controlled()
+    view.state('data')
+    act(() => vi.advanceTimersByTime(75))
+    view.state('pending')
+    act(() => vi.advanceTimersByTime(150))
+    expect(screen.getByRole('status')).toHaveTextContent('Carregando…')
+    expect(screen.queryByText('Total: 9')).not.toBeInTheDocument()
+    view.state('data')
+    act(() => vi.advanceTimersByTime(149))
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    expect(screen.queryByText('Total: 9')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByText('Total: 9')).toBeInTheDocument()
+    view.state('pending')
+    view.state('data')
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    view.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+    act(() => vi.advanceTimersByTime(150))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('dispensa a espera de saída com movimento reduzido e não mostra loading em consulta idle', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const view = controlled()
+    view.state('data')
+    expect(screen.getByText('Total: 9')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    view.state('idle')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText('Total: 9')).not.toBeInTheDocument()
   })
 
   it('mostra a tela de parâmetro inválido quando a API recusa a data', async () => {
