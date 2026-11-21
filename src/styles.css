@@ -1,6 +1,55 @@
 @import "tailwindcss";
 
 @theme static {
+  --ease-gentle: cubic-bezier(0.4, 0, 0.2, 1);
+  --animate-loading-pulse: loading-pulse 1800ms ease-in-out infinite;
+  --animate-loading-bar: loading-bar 1400ms ease-in-out infinite;
+  @keyframes loading-pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 0.5; }
+  }
+  @keyframes loading-bar {
+    0%, 70%, 100% { transform: scaleY(0.85); }
+    35% { transform: scaleY(1.08); }
+  }
+  --animate-fade-in: fade-in 400ms var(--ease-gentle) both;
+  --animate-grow-y: grow-y 400ms linear both;
+  --animate-grow-x: grow-x 400ms linear both;
+  --animate-draw-line: draw-line 400ms var(--ease-gentle) both;
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes grow-y {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+  }
+  @keyframes grow-x {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  @keyframes draw-line {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+  --animate-typing-in: fade-in 150ms ease-out both;
+  --animate-typing-dot: typing-dot 900ms ease-in-out infinite;
+  --animate-chat-message: chat-message 400ms var(--ease-gentle) both;
+  --animate-chat-option: fade-in 400ms var(--ease-gentle) both;
+  @keyframes typing-dot {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+    30% { transform: translateY(-0.2em); opacity: 1; }
+  }
+  @keyframes chat-message {
+    0% { transform: scale(1); opacity: 0; }
+    60% { transform: scale(1.02); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  --animate-theme-out: theme-out 300ms var(--ease-gentle) both;
+  @keyframes theme-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
   --animate-pop-in: pop-in 180ms ease-out;
 
   @keyframes pop-in {
@@ -23,6 +72,7 @@
   --text-count: 3.75em;
   --text-month: 4.5em;
   --container-dashboard-header: 72em;
+  --container-chat-message: 26rem;
   --spacing-status-card: 9.5em;
   --spacing-metric-card: 10.5em;
   --spacing-sidebar: 14em;
@@ -94,3 +144,17 @@
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+::view-transition { pointer-events: none; }
+::view-transition-old(root) {
+  animation: var(--animate-theme-out);
+  mix-blend-mode: normal;
+  z-index: 1;
+}
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root) { animation: none; opacity: 0; }
+}
