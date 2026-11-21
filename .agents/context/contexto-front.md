@@ -134,9 +134,15 @@ Usar “conversas iniciadas fora do expediente”, não o rótulo ilustrativo �
 
 Logotipo, descrição, Nova Conversa, lista de conversas conhecidas pelo navegador e chat. Lista mostra tempo desde última interação real; mensagens distinguem bot/paciente e mostram horário. Botões conduzem o roteiro; formulário coleta identificação quando solicitado.
 
+Apresentação aprovada do Showcase: nome Kenko BOT na primeira linha da lista, tempo/status abaixo. Respostas usam o tamanho do texto das mensagens e ícone proporcional; Sair compartilha inclusive o hover das demais opções. Ao enviar uma interação, exibir imediatamente uma entrada provisória do usuário, ocultar controles preservando o formulário e mostrar digitação com fade/três pontos durante pelo menos 1 s, concorrente à requisição. Aceitação incorpora a entrada uma única vez; rejeição a remove; falha incerta mantém o preview para reenvio da mesma ação. Somente a entrada aceita entra na transcrição persistida. Mensagens novas do bot e do usuário entram em 400 ms com escala 1 → 1.02 → 1; a entrada do usuário anima no envio, sem repetir ao confirmar ou reenviar. Abrir/reabrir o histórico não repete a animação. Opções usam fade-in de 400 ms, respeitando movimento reduzido. Informações da clínica usam dados da API, emojis e rótulos em negrito com horários/especialidades em blocos separados.
+
+Balões do bot e opções compartilham largura máxima de 26 rem, ajustada ao espaço disponível, e o painel tem padding lateral simétrico. Novas conversas exibem agora desde a criação; ao criar/ocultar, resumos anteriores permanecem durante a atualização da lista, sem tratar omissões de placeholders como indisponibilidade. Erros de nome/data são mostrados somente junto aos campos; avisos não tratados pelo formulário permanecem no painel.
+
 Menu de três pontos oferece Ocultar conversa: retira da lista local sem excluir negócio, encerrar conversa, cancelar reserva ou alterar analytics. Não há tela de recuperação de itens ocultos. Fluxo e persistência estão em §5 e §7.
 
 ## 5. Fluxo do Showcase
+
+Ao abrir uma conversa, posicionar o scroll na mensagem mais recente. No celular, quando o painel cresce com o histórico, alcançar essa mensagem pela rolagem do documento; em painéis com overflow, usar a rolagem interna. Durante a leitura, acompanhar atualizações somente quando o visitante já estiver próximo do final, considerando o contêiner que efetivamente rola. A abertura é imediata, sem rolagem animada. O status Encerrada aparece à esquerda do tempo, na linha abaixo do nome. O cartão de encerramento é estático, com texto centralizado; apenas Iniciar novo atendimento tem hover.
 
 ### Início e agendamento — RF-01–04
 
@@ -221,15 +227,19 @@ Os fixtures e cenários disponíveis estão no README dos mocks. Para integrar, 
 
 ### Controles, histórico e repetição
 
+A troca entre conversas usa o `FadeTransition` compartilhado: saída de 150 ms e entrada de 200 ms, preservando a conversa anterior até o momento da troca e bloqueando ações do painel durante o efeito. Atualizações no mesmo id não fazem fade; a primeira conversa não recebe espera adicional. O destino abre na mensagem mais recente, sem reanimar o histórico. Cliques rápidos respeitam a seleção final e a preferência de movimento reduzido dispensa o efeito.
+
 Renderizar view fornecida: opções, horários, formulário, reservas, informações ou encerrada; não interpretar HTML ou linguagem arbitrária de telas. Enviar opções/horários do contexto atual, sem fixar IDs/roteiro no cliente. Sair é ação global; elegibilidade de cancelamento recebida é revalidada na escrita.
 
 Frontend registra entradas do usuário na transcrição local e acrescenta mensagens do bot recebidas, distinguindo autor/horário. Guarda também IDs conhecidos e itens ocultos. Reabrir usa transcrição local mais GET do estado; GET não reconstrói texto apagado e pode reexibir oferta que já ficou indisponível.
 
 Cada ação nova usa actionId novo e expectedRevision do último estado. Reenvio mantém ID, conteúdo e revisão originais, sem duplicar reserva, busca, bolha, avanço ou atividade. Mesma chave/conteúdo diferente é conflito. Evitar duplicação de mensagens por ID; preservar a maior revisão conhecida e recuperar estado por GET quando necessário. Revisão não substitui estado efetivo.
 
-Repetir criação após falha usa o contato da mesma intenção; nova intenção de Nova Conversa usa outro. Falha de rede não prova sucesso/insucesso de reserva. Não há política de tentativas automáticas ou periodicidade de atualização obrigatória.
+Repetir criação após falha usa o contato da mesma intenção; nova intenção de Nova Conversa usa outro. Falha de rede não prova sucesso/insucesso de reserva. Não há política de tentativas automáticas ou periodicidade de atualização obrigatória. No Showcase, o aviso de resultado incerto aparece após as opções, como texto sem card próprio; conserva as ações Reenviar e Atualizar estado. Enquanto existir ação pendente sem envio em andamento, a recuperação deve estar disponível, inclusive após recarregar a página ou reler o estado por GET; somente uma resposta conclusiva à ação elimina a pendência.
 
 ### Erros e estados vazios
+
+Carregamento inicial dos painéis: `QueryState` usa a composição de `Carregando.png` (claro) e `dark_mode/5 - Carregando.png` (escuro), com a marca e três barras nas cores existentes em opacidade reduzida. Conforme refinamento solicitado, a composição é aproximadamente 20% menor que a referência e o japonês fica próximo da marca latina. Marca e barras pulsam; barras variam de altura em sequência da esquerda para a direita. Ao receber dados ou erro, o carregamento faz fade-out de 150 ms antes de montar o resultado. Dados existentes permanecem visíveis durante refetch. Movimento reduzido desativa animações e espera de saída. Consultas pendentes desabilitadas não mostram carregamento.
 
 200 inclui leitura/interação e coleção vazia; 201 cria conversa. 400 indica requisição/data/parâmetro malformado, não ausência de negócio; 404 indica recurso inexistente ou reserva de outra origem; 422 indica entrada inválida, sem avançar etapa ou criar busca/reserva.
 

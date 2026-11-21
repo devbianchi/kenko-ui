@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ApiError, NetworkError } from '../../shared/api/ApiError'
 import { createConversation, getConversation, interact, isConversationState, listConversations } from './api'
 import { elapsedLabel } from './format'
@@ -17,7 +17,19 @@ export type ConversationItem = {
   elapsed: string | null
 }
 
+export type SelectedConversation = Omit<ConversationItem, 'elapsed'> & {
+  state: ConversationState | null
+  transcript: readonly TranscriptEntry[]
+  pending: PendingAction | null
+  sending: boolean
+  notice: Notice | null
+  outgoing: TranscriptEntry | null
+  arriving: readonly string[]
+}
+
 const LIST_REFRESH_MS = 30_000
+const MIN_TYPING_MS = 1000
+const UNCERTAIN_NOTICE = { kind: 'uncertain', text: 'Não foi possível confirmar se a ação foi concluída.' } as const
 
 // Mensagens para recusas da API que pedem só atualizar a tela (o estado é relido por GET).
 const REFRESH_NOTICES: Record<string, string> = {
@@ -54,14 +66,28 @@ function without<T>(record: Record<string, T>, id: string) {
 
 export function useShowcase() {
   const [ids, setIds] = useState<string[]>(() => storage.readIds())
+  const [newConversationIds, setNewConversationIds] = useState<readonly string[]>([])
   const [hidden, setHidden] = useState<string[]>(() => storage.readHidden())
   const [selectedId, setSelectedId] = useState<string | null>(() => storage.readSelected())
   const [states, setStates] = useState(() => loadPerConversation(storage.readIds(), storage.readState))
   const [transcripts, setTranscripts] = useState(() =>
     loadPerConversation(storage.readIds(), id => storage.readTranscript(id)))
+  const [arriving, setArriving] = useState<Record<string, readonly string[]>>({})
   const [pending, setPending] = useState(() => loadPerConversation(storage.readIds(), storage.readPending))
+  const knownEntries = useRef<Set<string> | null>(null)
+  if (knownEntries.current === null) {
+    knownEntries.current = new Set([
+      ...Object.entries(transcripts).flatMap(([id, entries]) => entries.map(entry => `${id}:${entry.key}`)),
+      ...Object.entries(pending).map(([id, action]) => `${id}:u:${action.actionId}`),
+    ])
+  }
+  const known = knownEntries.current
   const [sending, setSending] = useState<Record<string, boolean>>({})
   const [notices, setNotices] = useState<Record<string, Notice>>({})
+  const [outgoing, setOutgoing] = useState(() => loadPerConversation<TranscriptEntry>(storage.readIds(), id => {
+    const action = storage.readPending(id)
+    return action ? { key: `u:${action.actionId}`, author: 'user', text: action.label, at: new Date().toISOString() } : null
+  }))
   const [notFound, setNotFound] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [createFailed, setCreateFailed] = useState(() => storage.readPendingCreate() !== null)
@@ -79,6 +105,7 @@ export function useShowcase() {
     enabled: visibleIds.length > 0,
     // GET não renova atividade: consultar de tempos em tempos só revela abandono calculado pela API.
     refetchInterval: LIST_REFRESH_MS,
+    placeholderData: keepPreviousData,
   })
 
   const setNotice = useCallback((id: string, notice: Notice | null) => {
@@ -88,6 +115,7 @@ export function useShowcase() {
   const setPendingAction = useCallback((id: string, action: PendingAction | null) => {
     storage.writePending(id, action)
     setPending(current => (action === null ? without(current, id) : { ...current, [id]: action }))
+    if (action === null) setOutgoing(current => without(current, id))
   }, [])
 
   const applyState = useCallback((id: string, state: ConversationState) => {
@@ -102,12 +130,15 @@ export function useShowcase() {
 
   const appendTranscript = useCallback((id: string, entries: readonly TranscriptEntry[]) => {
     if (entries.length === 0) return
+    const received = entries.filter(entry => entry.author === 'bot' && !known.has(`${id}:${entry.key}`)).map(entry => entry.key)
+    entries.forEach(entry => known.add(`${id}:${entry.key}`))
+    setArriving(current => ({ ...current, [id]: received }))
     setTranscripts(current => {
       const merged = mergeTranscript(current[id] ?? [], entries)
       storage.writeTranscript(id, merged)
       return { ...current, [id]: merged }
     })
-  }, [])
+  }, [known])
 
   /** Aplica uma resposta processada: novo estado, entrada do usuário (se houver) e mensagens do bot. */
   const accept = useCallback((id: string, state: ConversationState, action?: PendingAction) => {
@@ -145,7 +176,7 @@ export function useShowcase() {
     }
     if (error instanceof NetworkError || (error instanceof ApiError && error.status >= 500)) {
       // Falha de rede não prova sucesso nem insucesso: a ação fica pendente para reenvio idêntico.
-      setNotice(id, { kind: 'uncertain', text: 'Não foi possível confirmar se a ação foi concluída.' })
+      setNotice(id, UNCERTAIN_NOTICE)
       return
     }
     setPendingAction(id, null)
@@ -154,7 +185,10 @@ export function useShowcase() {
       return
     }
     if (FIELD_ERRORS.has(error.code)) {
-      setNotice(id, { kind: 'error', text: error.message, fields: error.fields })
+      const field = error.code === 'INVALID_BIRTH_DATE' ? 'patient.birthDate' : 'patient.name'
+      setNotice(id, { kind: 'error', text: error.message, fields: {
+        ...error.fields, [field]: error.fields?.[field] || error.message,
+      } })
       return
     }
     if (error.code === 'CONVERSATION_NOT_FOUND') {
@@ -171,15 +205,27 @@ export function useShowcase() {
     setSending(current => ({ ...current, [id]: true }))
     setPendingAction(id, action)
     setNotice(id, null)
+    const outgoingKey = `u:${action.actionId}`
+    if (!known.has(`${id}:${outgoingKey}`)) {
+      known.add(`${id}:${outgoingKey}`)
+      setArriving(current => ({ ...current, [id]: [outgoingKey] }))
+    }
+    setOutgoing(current => current[id]?.key === `u:${action.actionId}` ? current : {
+      ...current, [id]: { key: `u:${action.actionId}`, author: 'user', text: action.label, at: new Date().toISOString() },
+    })
     try {
-      accept(id, await interact(id, action), action)
-    } catch (error) {
-      await handleError(id, action, error)
+      // The API starts now. Its outcome is presented only after the minimum visual typing time.
+      const [result] = await Promise.allSettled([
+        interact(id, action),
+        new Promise<void>(resolve => window.setTimeout(resolve, MIN_TYPING_MS)),
+      ])
+      if (result.status === 'fulfilled') accept(id, result.value, action)
+      else await handleError(id, action, result.reason)
     } finally {
       inFlight.current.delete(id)
       setSending(current => ({ ...current, [id]: false }))
     }
-  }, [accept, handleError, setNotice, setPendingAction])
+  }, [accept, handleError, known, setNotice, setPendingAction])
 
   /** Ação nova: actionId novo e a revisão do último estado recebido. */
   const send = useCallback((id: string, input: Input, label: string) => {
@@ -195,6 +241,7 @@ export function useShowcase() {
   }, [pending, submit])
 
   const select = useCallback((id: string) => {
+    setArriving(current => without(current, id))
     setSelectedId(id)
     void refresh(id)
   }, [refresh])
@@ -210,6 +257,7 @@ export function useShowcase() {
       const state = await createConversation(contactId)
       storage.writePendingCreate(null)
       const id = state.conversation.id
+      setNewConversationIds(current => [...current.filter(value => value !== id), id])
       setIds(current => [id, ...current.filter(item => item !== id)])
       setHidden(current => current.filter(item => item !== id))
       accept(id, state)
@@ -240,7 +288,7 @@ export function useShowcase() {
   const statusOf = (id: string): ConversationItem['status'] => {
     if (notFound.includes(id)) return 'unavailable'
     // A listagem omite conversas que não existem mais na API (por exemplo, após recarregar a demonstração).
-    if (list.data && !summaries.has(id)) return 'unavailable'
+    if (list.data && !list.isPlaceholderData && !summaries.has(id)) return 'unavailable'
     return summaries.get(id)?.effectiveStatus ?? states[id]?.conversation.effectiveStatus ?? 'active'
   }
 
@@ -249,11 +297,11 @@ export function useShowcase() {
     return {
       id,
       status: statusOf(id),
-      elapsed: summary && evaluatedAt ? elapsedLabel(summary.lastInteractionAt, evaluatedAt) : null,
+      elapsed: summary && evaluatedAt ? elapsedLabel(summary.lastInteractionAt, evaluatedAt) : newConversationIds.includes(id) ? 'agora' : null,
     }
   })
 
-  const selected = selectedId !== null && visibleIds.includes(selectedId)
+  const selected: SelectedConversation | null = selectedId !== null && visibleIds.includes(selectedId)
     ? {
         id: selectedId,
         status: statusOf(selectedId),
@@ -261,7 +309,10 @@ export function useShowcase() {
         transcript: transcripts[selectedId] ?? [],
         pending: pending[selectedId] ?? null,
         sending: sending[selectedId] ?? false,
-        notice: notices[selectedId] ?? null,
+        // A ação pendente sobrevive à recarga; sua recuperação não pode depender só do aviso em memória.
+        notice: notices[selectedId] ?? (pending[selectedId] && !sending[selectedId] ? UNCERTAIN_NOTICE : null),
+        outgoing: outgoing[selectedId] ?? null,
+        arriving: arriving[selectedId] ?? [],
       }
     : null
 

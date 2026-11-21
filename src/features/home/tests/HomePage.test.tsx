@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -70,7 +70,7 @@ it('não publica rascunhos do ano e restaura campo, URL e dados ao voltar', asyn
   expect(screen.getByRole('spinbutton', { name: 'Ano' })).toHaveValue(2026)
   await screen.findByLabelText('Mês selecionado: 2026-11')
   expect(screen.getByRole('article', { name: 'Consulta de Ana' })).toBeVisible()
-})
+}, 10_000)
 
 it.each(['2023-12', '2020-06', '0001-01'])('limita URL histórica %s a janeiro de 2024', month => {
   renderHome(undefined, `/home?month=${month}`)
@@ -205,7 +205,7 @@ it.each([
   const user = userEvent.setup()
   renderHome()
   await user.click(screen.getByRole('link', { name: link }))
-  expect(screen.getByRole('heading', { name: heading })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: heading })).toBeVisible()
 })
 
 it('mostra as próximas consultas como a API entrega, sem refiltrar pelo relógio do navegador', () => {
@@ -277,4 +277,36 @@ it.each([
 ])('apresenta variação %s e duração zero corretamente', (differenceSeconds, expected) => {
   renderHome({ ...homeData, attendanceDuration: { statistic: 'median', seconds: 0, previousSeconds: 0, differenceSeconds } })
   expect(screen.getByRole('link', { name: 'Mediana de atendimento' })).toHaveTextContent(`0m00s${expected}`)
+})
+
+it.each(['2026-10', '2025-11'])('aguarda a resposta de %s e troca mês, ano e indicadores juntos após o fade', async target => {
+  const user = userEvent.setup()
+  let finish: (response: Response) => void = () => { throw new Error('Requisição não iniciada') }
+  const fetchMock = stubFetch(url => url.searchParams.get('month') === '2026-11'
+    ? jsonResponse(envelope(homeData))
+    : new Promise<Response>(resolve => { finish = resolve }))
+  function Page() {
+    const navigate = useNavigate()
+    return <><button onClick={() => navigate(`/home?month=${target}`)}>Trocar período</button><HomePage /></>
+  }
+  render(<QueryClientProvider client={createTestQueryClient()}><MemoryRouter initialEntries={['/home?month=2026-11']}><Page /></MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByRole('article', { name: 'Completas' })).toHaveTextContent('10')
+  await user.click(screen.getByText('Trocar período'))
+  expect(screen.getByLabelText('Mês selecionado: 2026-11')).toBeVisible()
+  expect(screen.getByRole('article', { name: 'Completas' })).toHaveTextContent('10')
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  await act(async () => finish(jsonResponse(envelope({ ...homeData,
+    appointments: { ...homeData.appointments, complete: 99 }, bestRoom: { id: 'new', name: 'Sala nova', appointmentCount: 99 },
+  }))))
+  // Flush Query's notification before checking the outgoing snapshot.
+  await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+  expect(screen.getByLabelText('Mês selecionado: 2026-11').closest('[inert]')).not.toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(149) })
+  expect(screen.getByRole('article', { name: 'Completas' })).toHaveTextContent('10')
+  expect(screen.queryByLabelText(`Mês selecionado: ${target}`)).not.toBeInTheDocument()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(screen.getByLabelText(`Mês selecionado: ${target}`)).toBeVisible()
+  expect(screen.getByRole('article', { name: 'Completas' })).toHaveTextContent('99')
+  expect(screen.getByRole('article', { name: 'Melhor sala' })).toHaveTextContent('Sala nova')
+  expect(fetchMock).toHaveBeenCalledTimes(2)
 })

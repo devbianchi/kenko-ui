@@ -2,12 +2,13 @@ import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { useNavigate, useParams } from 'react-router'
 import { InvalidDate } from '../../../shared/components/InvalidDate'
 import { DashboardCard, CountCard } from '../../../shared/components/DashboardCard'
-import { MonthTransition } from '../../../shared/components/MonthTransition'
+import { useTransitioning } from '../../../shared/components/FadeTransition'
 import { QueryState } from '../../../shared/components/QueryState'
 import { currentBusinessMonth, MIN_SELECTABLE_MONTH } from '../../../shared/utils/month'
 import { useDay } from '../api'
 import { DayPeriodChart } from '../components/DayPeriodChart'
 import { HourlyAppointmentsChart } from '../components/HourlyAppointmentsChart'
+import { fadeEntry, motionKey } from '../../../shared/utils/motion'
 
 // Formato de data em GET /api/calendar/days/{date}. Os percentuais chegam sem arredondamento.
 export type DayData = {
@@ -57,8 +58,9 @@ function formatPercentage(value: number | null) {
   return value === null ? '—' : `${Math.round(value)}%`
 }
 
-function DayContent({ date, data, transitioning }: { date: string; data: DayData; transitioning: boolean }) {
+function DayContent({ date, data }: { date: string; data: DayData }) {
   const navigate = useNavigate()
+  const transitioning = useTransitioning()
   const { summary, appointmentsByHour, rooms } = data
   const selectedDate = new Date(`${date}T12:00:00Z`)
   const previous = addDays(selectedDate, -1)
@@ -87,7 +89,7 @@ function DayContent({ date, data, transitioning }: { date: string; data: DayData
         </div>
       </header>
 
-      <section aria-label="Resumo de consultas do dia" className="grid grid-cols-2 gap-2 min-[850px]:grid-cols-5">
+      <section key={motionKey(summary)} aria-label="Resumo de consultas do dia" className={`grid grid-cols-2 gap-2 min-[850px]:grid-cols-5 ${fadeEntry}`}>
         <CountCard label="Total" value={summary.total} tone="dark" />
         <CountCard label="Canceladas" value={summary.cancelled} tone="cancelled" />
         <CountCard label="Completas" value={summary.complete} />
@@ -146,17 +148,11 @@ function InvalidDay() {
   )
 }
 
-function DayTransition({ date, data }: { date: string; data: DayData }) {
-  return <MonthTransition value={date}>{(displayedDate, transitioning) => (
-    <DayContent date={displayedDate} data={data} transitioning={transitioning} />
-  )}</MonthTransition>
-}
-
 // Sem dados anteriores na troca de dia: manter o dia anterior durante a animação mostraria o
 // título de uma data com os números de outra.
 function DayLoader({ date }: { date: string }) {
   const query = useDay(date)
-  return <QueryState query={query} invalid={<InvalidDay />}>{data => <DayTransition date={date} data={data} />}</QueryState>
+  return <QueryState query={query} invalid={<InvalidDay />}>{data => <DayContent date={date} data={data} />}</QueryState>
 }
 
 /** Com data, apresenta os dados recebidos (usado nos testes); sem data, busca a data da rota na API. */
@@ -165,5 +161,5 @@ export function DayPage({ data }: { data?: DayData }) {
   const month = date.slice(0, 7)
   // A validação local evita chamar a API com uma data que o painel não permite.
   if (!parseDate(date) || month < MIN_SELECTABLE_MONTH || month > currentBusinessMonth()) return <InvalidDay />
-  return data ? <DayTransition date={date} data={data} /> : <DayLoader date={date} />
+  return data ? <DayContent date={date} data={data} /> : <DayLoader date={date} />
 }

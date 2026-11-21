@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router'
 import { CountCard, MetricCard } from '../../../shared/components/DashboardCard'
-import { MonthTransition } from '../../../shared/components/MonthTransition'
+import { FadeTransition } from '../../../shared/components/FadeTransition'
 import { UpcomingAppointments } from '../components/UpcomingAppointments'
 import { QueryState } from '../../../shared/components/QueryState'
 import { useHome } from '../api'
@@ -12,30 +12,32 @@ import type { HomeData } from '../data/home'
 export function HomePage({ data }: { data?: HomeData }) {
   const [searchParams] = useSearchParams()
   const month = readHomeMonth(searchParams.get('month'))
-  return data ? <HomeContent data={data} month={month} /> : <HomeLoader month={month} />
+  return data ? <HomeTransition data={data} month={month} /> : <HomeLoader month={month} />
 }
 
 function HomeLoader({ month }: { month: string }) {
   const query = useHome(month)
-  return <QueryState query={query}>{data => <HomeContent data={data} month={month} />}</QueryState>
+  return <QueryState query={query}>{snapshot => <HomeTransition {...snapshot} />}</QueryState>
+}
+
+function HomeTransition({ data, month }: { data: HomeData; month: string }) {
+  return <FadeTransition value={{ data, month }} transitionKey={month}>
+    {displayed => <HomeContent {...displayed} />}
+  </FadeTransition>
 }
 
 function HomeContent({ data, month }: { data: HomeData; month: string }) {
   const { bestDay, peakHour, bestRoom } = data
+  const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' })
+    .format(new Date(`${month}-15T12:00:00Z`))
 
   return (
     <div>
       <div className="mt-8 grid grid-cols-1 gap-5 min-[1000px]:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)]">
         <aside className="grid grid-cols-2 gap-2 sm:grid-cols-4 min-[1000px]:flex min-[1000px]:flex-col" aria-label="Resumo mensal de consultas">
-          <MonthTransition value={month}>
-            {displayedMonth => {
-              const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' })
-                .format(new Date(`${displayedMonth}-15T12:00:00Z`))
-              return <div className="flex min-h-status-card flex-col items-center justify-center rounded-card bg-primary text-background dark:shadow-card" aria-label={`Mês selecionado: ${displayedMonth}`}>
-                <span className="text-month leading-[.85] font-semibold capitalize">{monthName}</span><span className="text-month leading-[.85] font-semibold">{displayedMonth.slice(0, 4)}</span>
-              </div>
-            }}
-          </MonthTransition>
+          <div className="flex min-h-status-card flex-col items-center justify-center rounded-card bg-primary text-background dark:shadow-card" aria-label={`Mês selecionado: ${month}`}>
+            <span className="text-month leading-[.85] font-semibold capitalize">{monthName}</span><span className="text-month leading-[.85] font-semibold">{month.slice(0, 4)}</span>
+          </div>
           <CountCard label="Completas" value={data.appointments.complete} tone="dark" />
           <CountCard label="Pendentes" value={data.appointments.pending} />
           <CountCard label="Canceladas" value={data.appointments.cancelled} />

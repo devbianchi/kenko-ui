@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useState, type ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { ApiError, isApiUnavailable, isInvalidInput } from '../api/ApiError'
+import { LoadingScreen } from './LoadingScreen'
 
 type QueryStateProps<T> = {
   query: UseQueryResult<T>
@@ -14,10 +15,25 @@ type QueryStateProps<T> = {
  * do período anterior, durante a troca), eles continuam na tela.
  */
 export function QueryState<T>({ query, invalid, children }: QueryStateProps<T>) {
+  const loading = query.data === undefined && query.isPending && query.fetchStatus !== 'idle'
+  const [showLoading, setShowLoading] = useState(loading)
+
+  useLayoutEffect(() => {
+    if (loading) {
+      setShowLoading(true)
+      return
+    }
+    if (!showLoading) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setShowLoading(false)
+      return
+    }
+    const timer = window.setTimeout(() => setShowLoading(false), 150)
+    return () => window.clearTimeout(timer)
+  }, [loading, showLoading])
+
+  if (loading || showLoading) return <LoadingScreen exiting={!loading} />
   if (query.data !== undefined) return <>{children(query.data)}</>
-  if (query.isPending && query.fetchStatus !== 'idle') {
-    return <p role="status" className="mt-6 text-center">Carregando…</p>
-  }
   if (query.isError && invalid !== undefined && isInvalidInput(query.error)) return <>{invalid}</>
   if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />
   return null
