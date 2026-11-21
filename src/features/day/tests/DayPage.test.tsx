@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -10,13 +10,16 @@ import { diaMock } from '../../../../mocks/day/dia'
 import { calendarioMock } from '../../../../mocks/calendar/calendario'
 import { envelope, jsonResponse, stubFetch } from '../../../test/http'
 import { createTestQueryClient } from '../../../test/renderWithProviders'
+import { PageTransition } from '../../../shared/layout/PageTransition'
 
 function renderDay(route = '/calendar/2026-11-10', data: DayData = diaMock.data) {
   // O retorno ao Calendário busca a grade na API, aqui substituída pelo fixture.
   stubFetch(() => jsonResponse(envelope(calendarioMock.data)))
   return render(<QueryClientProvider client={createTestQueryClient()}><MemoryRouter initialEntries={[route]}><Routes>
+    <Route element={<PageTransition />}>
     <Route path="/calendar/:date" element={<DayPage data={data} />} />
     <Route path="/calendar" element={<CalendarPage />} />
+    </Route>
   </Routes></MemoryRouter></QueryClientProvider>)
 }
 
@@ -61,7 +64,7 @@ it('volta do erro ao calendário pelo link do cartão', async () => {
   const user = userEvent.setup()
   renderDay('/calendar/invalid')
   await user.click(screen.getByRole('link', { name: 'Voltar ao Calendário' }))
-  expect(screen.getByRole('heading', { name: 'Calendário' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Calendário' })).toBeVisible()
 })
 
 it('apresenta as setas antes do título com o hover aprovado', () => {
@@ -75,26 +78,30 @@ it('apresenta as setas antes do título com o hover aprovado', () => {
 })
 
 it('avança e volta um dia sem alterar os dados mockados', async () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   vi.setSystemTime(new Date('2026-11-14T12:00:00-03:00'))
-  const user = userEvent.setup()
   renderDay('/calendar/2026-11-10')
 
-  await user.click(screen.getByRole('button', { name: 'Próximo dia' }))
-  const previous = screen.getByRole('button', { name: 'Dia anterior' })
-  const next = screen.getByRole('button', { name: 'Próximo dia' })
-  expect(previous).toBeDisabled()
-  expect(next).toBeDisabled()
-  expect(await screen.findByRole('heading', { name: '11 de Novembro' })).toBeVisible()
-  expect(screen.getByRole('article', { name: 'Total' })).toHaveTextContent('4')
-  expect(previous).toBeDisabled()
-  expect(next).toBeDisabled()
-  await user.click(next)
-  await waitFor(() => expect(previous).toBeEnabled())
-  expect(next).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Próximo dia' }))
+  const previous = () => screen.getByRole('button', { name: 'Dia anterior' })
+  const next = () => screen.getByRole('button', { name: 'Próximo dia' })
+  expect(previous()).toBeDisabled()
+  expect(next()).toBeDisabled()
+  await act(async () => { await vi.advanceTimersByTimeAsync(150) })
   expect(screen.getByRole('heading', { name: '11 de Novembro' })).toBeVisible()
-  await user.click(previous)
-  expect(await screen.findByRole('heading', { name: '10 de Novembro' })).toBeVisible()
+  expect(screen.getByRole('article', { name: 'Total' })).toHaveTextContent('4')
+  expect(previous()).toBeDisabled()
+  expect(next()).toBeDisabled()
+  expect(document.querySelectorAll('[inert]')).toHaveLength(1)
+  // Keep the click inside the entry phase, regardless of worker/CPU scheduling.
+  fireEvent.click(next())
+  await act(async () => { await vi.advanceTimersByTimeAsync(220) })
+  expect(previous()).toBeEnabled()
+  expect(next()).toBeEnabled()
+  expect(screen.getByRole('heading', { name: '11 de Novembro' })).toBeVisible()
+  fireEvent.click(previous())
+  await act(async () => { await vi.advanceTimersByTimeAsync(370) })
+  expect(screen.getByRole('heading', { name: '10 de Novembro' })).toBeVisible()
 })
 
 it('permite dias futuros do mês atual e oculta avanço fora da janela mensal', async () => {

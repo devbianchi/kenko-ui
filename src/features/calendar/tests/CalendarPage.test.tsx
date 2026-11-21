@@ -41,7 +41,7 @@ it('abre a data selecionada e mantém o resumo estático aprovado para o protót
   await user.click(day)
   expect(await screen.findByRole('heading', { name: '1 de Outubro' })).toBeVisible()
   expect(screen.getByText('2026, Quinta-feira')).toBeVisible()
-  expect(screen.getByRole('article', { name: 'Total' })).toHaveTextContent('Total4')
+  expect(await screen.findByRole('article', { name: 'Total' })).toHaveTextContent('Total4')
 })
 
 it('filtra mês pela URL, preserva parâmetros extras e limita valores fora da faixa', async () => {

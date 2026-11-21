@@ -6,7 +6,7 @@ import type { HomeData } from './data/home'
 export function useHome(month: string) {
   return useQuery({
     queryKey: ['dashboard', month],
-    queryFn: ({ signal }) => getData<HomeData>(`/dashboard?month=${month}`, signal),
+    queryFn: async ({ signal }) => ({ month, data: await getData<HomeData>(`/dashboard?month=${month}`, signal) }),
     placeholderData: keepPreviousData,
   })
 }
