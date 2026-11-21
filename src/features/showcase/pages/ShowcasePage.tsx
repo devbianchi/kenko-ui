@@ -1,6 +1,6 @@
 import { PlusIcon } from '@heroicons/react/24/outline'
 import { ConversationList } from '../components/ConversationList'
-import { ConversationPanel } from '../components/ConversationPanel'
+import { ConversationTransition } from '../components/ConversationTransition'
 import { useShowcase } from '../useShowcase'
 
 export function ShowcasePage() {
@@ -26,7 +26,7 @@ export function ShowcasePage() {
 
       <div className="grid grid-cols-1 gap-2 sm:h-[min(70vh,48rem)] sm:min-h-0 sm:grid-cols-[minmax(13rem,0.28fr)_minmax(0,1fr)] sm:grid-rows-1">
         <ConversationList items={showcase.items} selectedId={showcase.selected?.id ?? null} onSelect={showcase.select} onHide={showcase.hide} />
-        <ConversationPanel selected={showcase.selected} onSend={showcase.send} onRetry={showcase.retry}
+        <ConversationTransition selected={showcase.selected} onSend={showcase.send} onRetry={showcase.retry}
           onRefresh={id => void showcase.refresh(id)} onStartNew={() => void showcase.create()} />
       </div>
     </section>

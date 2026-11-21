@@ -5,7 +5,7 @@ import type { Appointment, Input, OpeningHours, Option, View } from '../../types
 import { ChoiceButton } from './ChoiceButton'
 
 type Send = (input: Input, label: string) => void
-type ViewControlsProps = { view: View; disabled: boolean; fieldErrors?: Record<string, string>; onSend: Send }
+type ViewControlsProps = { view: View; disabled: boolean; animate?: boolean; fieldErrors?: Record<string, string>; onSend: Send }
 
 const weekdayNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 const statusNames = { pending: 'Pendente', complete: 'Completa', cancelled: 'Cancelada' }
@@ -18,11 +18,11 @@ function Options({ options, disabled, onSend }: { options: readonly Option[]; di
   ))}</>
 }
 
-function openingLine(hours: OpeningHours) {
+function openingDays(hours: OpeningHours) {
   const first = weekdayNames[hours.weekdays[0]]
   const last = weekdayNames[hours.weekdays[hours.weekdays.length - 1]]
-  const days = hours.weekdays.length > 1 ? `${first} a ${last}` : first
-  return hours.closed ? `${days}: fechado` : `${days}: ${hours.opensAt} às ${hours.closesAt}`
+  const consecutive = hours.weekdays.every((day, index) => index === 0 || day === hours.weekdays[index - 1] + 1)
+  return hours.weekdays.length > 1 && consecutive ? `${first} a ${last}` : hours.weekdays.map(day => weekdayNames[day]).join(', ')
 }
 
 function AppointmentCard({ appointment, disabled, onSend }: { appointment: Appointment; disabled: boolean; onSend: Send }) {
@@ -73,7 +73,7 @@ function PatientForm({ disabled, fieldErrors, onSend }: { disabled: boolean; fie
 }
 
 /** Controles da tela atual do bot. O backend decide as opções; aqui só se renderiza o que veio. */
-export function ViewControls({ view, disabled, fieldErrors, onSend }: ViewControlsProps) {
+export function ViewControls({ view, disabled, animate = false, fieldErrors, onSend }: ViewControlsProps) {
   switch (view.type) {
     case 'options':
       return <Options options={view.options} disabled={disabled} onSend={onSend} />
@@ -99,12 +99,16 @@ export function ViewControls({ view, disabled, fieldErrors, onSend }: ViewContro
       </>
     case 'clinic_information':
       return <>
-        <section aria-label="Informações da clínica" className="rounded-2xl bg-background p-4 shadow-card">
-          <p className="font-semibold">{view.clinic.name}</p>
+        <section aria-label="Informações da clínica" className={`rounded-2xl bg-background p-4 text-[0.95em] shadow-card ${animate ? 'motion-safe:animate-chat-message' : ''}`}>
+          <p>🏥 <strong className="font-bold">{view.clinic.name}</strong></p>
           <p>{view.clinic.address}</p>
-          <p>Telefone: {view.clinic.phone}</p>
-          <ul className="mt-2">{view.clinic.openingHours.map(hours => <li key={hours.weekdays.join('-')}>{openingLine(hours)}</li>)}</ul>
-          <p className="mt-2">Especialidades: {view.clinic.specialties.map(specialty => specialty.name).join(', ')}</p>
+          <p><strong className="font-bold">Telefone:</strong> {view.clinic.phone}</p>
+          <p className="mt-4">🕒 <strong className="font-bold">Horário de Funcionamento:</strong></p>
+          <ul className="pl-3">{view.clinic.openingHours.map(hours => <li key={hours.weekdays.join('-')}>
+            <strong className="font-bold">{openingDays(hours)}:</strong> {hours.closed ? 'Fechado' : `${hours.opensAt} às ${hours.closesAt}`}
+          </li>)}</ul>
+          <p className="mt-4">🩺 <strong className="font-bold">Especialidades:</strong></p>
+          <p>{view.clinic.specialties.map(specialty => specialty.name).join(', ')}</p>
         </section>
         <Options options={view.options} disabled={disabled} onSend={onSend} />
       </>
